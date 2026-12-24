@@ -64,3 +64,16 @@
 - **Regression tests added:** Create a temporary pre-migration SQLite schema and records, apply migrations in order, verify legacy content and empty notes are preserved, verify preexisting formatted content is unchanged, and verify repeated migration runs do not alter data.
 - **Test execution results:** The regression initially failed because migration 005 was missing. After adding it, `node --test test/migrations.test.js` passed 1/1.
 - **Remaining limitations:** Migration tests use an isolated temporary/in-memory database. The production database was not available, so migration 005 has not been applied to production.
+
+## Bug 6: Duplicate thank-you messages and duplicate leads
+
+- **Reported problem:** Repeated taps or network retries could create duplicate leads and send duplicate thank-you messages.
+- **Investigation:** Reviewed the embedded `EnquiryForm`, lead POST route, `submission_id` schema, database migration runner, and outbox mailer. The form already generated a submission ID but did not lock while submitting; the API sent email before inserting a lead and had no uniqueness constraint, allowing concurrent/retried requests to create and notify separately.
+- **Root cause:** The client did not guard repeated submits, and the server treated `submission_id` as ordinary data rather than an idempotency key. The mailer/outbox had no deduplication key.
+- **Files inspected:** `web/src/EnquiryForm.jsx`, `server/app.js`, `server/lib/mailer.js`, `server/migrations/001_init.sql`, `server/db.js`, `test/helpers.js`.
+- **Files changed:** `web/src/EnquiryForm.jsx`, `server/app.js`, `server/lib/mailer.js`, `server/migrations/006_submission_idempotency.sql`, `test/helpers.js`, `test/idempotency.test.js`, `test/migrations.test.js`, `README.md`, `INCIDENTS.md`.
+- **Technical explanation:** Migration 006 preserves lead rows while clearing repeated legacy submission keys, then creates partial unique indexes for non-null lead submission IDs and mail idempotency keys. Lead insertion uses SQLite conflict handling to return the existing ID on retries. The app sends mail using the original stored lead and the same idempotency key on retry; the outbox enforces one message. The form prevents concurrent submits and retains its submission ID in session storage until success.
+- **Fix implemented:** Add backend and outbox idempotency, serialize client submissions, persist the retry key for the current browser session, and return 200 with the existing lead ID for a duplicate request.
+- **Regression tests added:** Normal and repeated submissions, concurrent requests, retry after an uncertain mail response, legitimate similar enquiries with different IDs, and migration behavior for pre-existing duplicate keys without deleting leads.
+- **Test execution results:** Repeated, concurrent, and retry tests failed before the fix; similar-but-distinct enquiries passed. After the fix, idempotency tests passed 5/5, `npm test` passed 22/22, IST tests passed 5/5 under UTC, and the production frontend build succeeded.
+- **Remaining limitations:** The checked-in mailer writes to a local outbox; a real external provider is not configured or production-tested. Any future mail transport must honor the supplied idempotency key.

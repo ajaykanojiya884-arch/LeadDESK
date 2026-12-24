@@ -45,7 +45,11 @@ test('notes migration backfills legacy body values and preserves existing conten
 
     assert.deepEqual(
       migrate(db).sort(),
-      ['004_lead_list_indexes.sql', '005_preserve_note_content.sql'].sort(),
+      [
+        '004_lead_list_indexes.sql',
+        '005_preserve_note_content.sql',
+        '006_submission_idempotency.sql',
+      ].sort(),
     );
     const notes = db.prepare('SELECT id, body, content FROM notes ORDER BY id').all();
     assert.deepEqual(

@@ -36,19 +36,37 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     if (!name?.trim() || !email?.includes('@') || !message?.trim()) {
       return res.status(400).json({ error: 'Name, a valid email and a message are required' });
     }
+    if (submission_id != null && (typeof submission_id !== 'string' || !submission_id.trim())) {
+      return res.status(400).json({ error: 'submission_id must be a non-empty string' });
+    }
     const leadTeam = TEAMS.includes(team) ? team : 'sales';
+    const submissionId = submission_id?.trim() || null;
+    const result = db
+      .prepare(
+        `INSERT INTO leads (name, email, phone, message, team, submission_id)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(submission_id) WHERE submission_id IS NOT NULL DO NOTHING`,
+      )
+      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submissionId);
+
+    const inserted = result.changes === 1;
+    const lead = db
+      .prepare(
+        `SELECT id, name, email, team FROM leads WHERE ${
+          inserted ? 'id = ?' : 'submission_id = ?'
+        }`,
+      )
+      .get(inserted ? Number(result.lastInsertRowid) : submissionId);
+    if (!lead) throw new Error('Could not resolve the lead after submission');
 
     await mailer.send({
-      to: email,
+      to: lead.email,
       subject: 'Thanks for your enquiry',
-      body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
+      body: `Hi ${lead.name}, thanks for getting in touch. Our ${lead.team} team will reply shortly.`,
+      idempotencyKey: submissionId ? `submission:${submissionId}` : `lead:${lead.id}`,
     });
 
-    const result = db
-      .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null);
-
-    res.status(201).json({ id: Number(result.lastInsertRowid) });
+    res.status(inserted ? 201 : 200).json({ id: Number(lead.id) });
   });
 
   app.get('/api/stats', (req, res) => {

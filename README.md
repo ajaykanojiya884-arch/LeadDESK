@@ -43,6 +43,8 @@ There is no login screen. Pick a user from the "Signed in as" menu at the top; t
 
 The "Enquiry form" page is the same form that is embedded on client websites.
 
+The form reuses a session-stored `submission_id` across retries. API clients should send the same non-empty ID when retrying a request; production mail transports should deduplicate using the `idempotencyKey` supplied by the API.
+
 Emails are not really sent. They are written to the `outbox` table, so you can see them with any SQLite viewer or with:
 
 ```bash
@@ -70,6 +72,8 @@ test/                 tests (node:test)
 Add a new numbered file to `server/migrations/`. The runner records each applied file in `schema_migrations` and never runs it again, so a migration that has already run in production must not be edited.
 
 Run `npm run migrate` to apply pending migrations to the configured `DB_PATH` before deployment, and back up the database first. Migration `005` backfills `notes.content` from legacy `notes.body` only where `content` is null, preserving existing non-null content.
+
+Migration `006` enforces unique non-null lead submission IDs and mail idempotency keys. If older data contains repeated submission IDs, it retains every lead and clears the repeated key from all but the earliest lead.
 
 ## Database configuration
 

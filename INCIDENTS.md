@@ -25,3 +25,16 @@
 - **Regression tests added:** Count at IST day boundaries, ensure the count survives closing and reopening a file-backed SQLite database and starting a new API instance, verify stable relative path resolution, and verify Lambda rejects missing database configuration.
 - **Test execution results:** The restart test initially failed against the old app counter (`0` instead of `2`). After the fix, `node --test test/stats.test.js` passed 2/2, `npm test` passed 10/10, and the digest/stats selections passed 5/5 under `TZ=UTC`.
 - **Remaining limitations:** The production Lambda storage configuration is not accessible here. The guard cannot prove a configured absolute mount is durable or safe for concurrent SQLite writers. This repository's local SQLite implementation does not connect to the hosted service described in the original README; production durability and concurrency remain unverified and require an actual shared-storage/database integration.
+
+## Bug 3: Leads list loads slowly
+
+- **Reported problem:** The leads page took several seconds to load with a few hundred leads.
+- **Investigation:** Reviewed the authenticated `/api/leads` route, `LeadList.jsx`, the lead and note schemas, and the migration runner. The route loaded every lead, then ran a separate owner query and note-count query for each row. The UI rendered the complete result at once, and the schema had no indexes for chronological/team listing or note lookup.
+- **Root cause:** Unbounded response and rendering work plus two per-lead SQL queries created N+1 database round trips; missing indexes forced scans and sorting.
+- **Files inspected:** `server/app.js`, `server/db.js`, `server/migrations/001_init.sql`, `server/migrations/002_notes.sql`, `web/src/LeadList.jsx`, `web/src/api.js`, `web/src/styles.css`, `test/leads.test.js`.
+- **Files changed:** `server/app.js`, `server/migrations/004_lead_list_indexes.sql`, `web/src/LeadList.jsx`, `test/list.test.js`, `INCIDENTS.md`.
+- **Technical explanation:** The list query now validates `limit`, `offset`, sort, and filter parameters; joins owner and notes in one query; and loads one bounded page. Indexes support default chronology, team chronology, and note lookup. The UI requests 50 leads at a time and loads subsequent pages on demand.
+- **Fix implemented:** Add bounded pagination, deterministic whitelisted sorting, optional team/search filters, joined row enrichment, three targeted indexes, and incremental rendering.
+- **Regression tests added:** Page boundaries and ordering, team/search filters, owner/note values, invalid sort and offset input, and `EXPLAIN QUERY PLAN` checks that the joined query uses the team chronology and note indexes.
+- **Test execution results:** All three new list tests failed before the change (unbounded results, invalid parameters accepted, and full scan/temp sort). After the fix, `node --test test/list.test.js` passed 3/3, `npm test` passed 13/13, and `npm run build` succeeded.
+- **Remaining limitations:** No production-sized dataset or live database was available for latency benchmarking; the query plan and response shape were verified against SQLite locally.

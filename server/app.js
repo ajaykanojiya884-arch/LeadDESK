@@ -59,18 +59,61 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   });
 
   app.get('/api/leads', requireUser, (req, res) => {
+    const limit = Number(req.query.limit ?? 50);
+    const offset = Number(req.query.offset ?? 0);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      return res.status(400).json({ error: 'limit must be an integer between 1 and 100' });
+    }
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      return res.status(400).json({ error: 'offset must be a non-negative integer' });
+    }
+
+    const sortColumns = {
+      created_at: 'leads.created_at',
+      name: 'leads.name',
+      team: 'leads.team',
+    };
+    const sort = req.query.sort ?? 'created_at';
+    const order = req.query.order ?? 'desc';
+    const sortColumn = sortColumns[sort];
+    if (!sortColumn) return res.status(400).json({ error: 'sort must be created_at, name or team' });
+    if (order !== 'asc' && order !== 'desc') {
+      return res.status(400).json({ error: 'order must be asc or desc' });
+    }
+    if (req.query.team !== undefined && !TEAMS.includes(req.query.team)) {
+      return res.status(400).json({ error: 'team must be sales or accounts' });
+    }
+    if (req.query.search !== undefined && typeof req.query.search !== 'string') {
+      return res.status(400).json({ error: 'search must be a string' });
+    }
+
     const scope = leadScope(req.user);
+    const filters = [scope.where];
+    const params = [...scope.params];
+    if (req.query.team) {
+      filters.push('leads.team = ?');
+      params.push(req.query.team);
+    }
+    const search = req.query.search?.trim();
+    if (search) {
+      filters.push('(leads.name LIKE ? OR leads.email LIKE ? OR leads.message LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
     const leads = db
-      .prepare(`SELECT * FROM leads WHERE ${scope.where} ORDER BY created_at DESC`)
-      .all(...scope.params);
+      .prepare(
+        `SELECT leads.*, users.name AS owner_name, COUNT(notes.id) AS notes_count
+         FROM leads
+         LEFT JOIN users ON users.id = leads.owner_id
+         LEFT JOIN notes ON notes.lead_id = leads.id
+         WHERE ${filters.join(' AND ')}
+         GROUP BY leads.id
+         ORDER BY ${sortColumn} ${order}, leads.id ${order}
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset);
 
-    const rows = leads.map((lead) => {
-      const owner = lead.owner_id ? db.prepare('SELECT name FROM users WHERE id = ?').get(lead.owner_id) : null;
-      const { count } = db.prepare('SELECT COUNT(*) AS count FROM notes WHERE lead_id = ?').get(lead.id);
-      return { ...lead, owner_name: owner?.name ?? null, notes_count: count };
-    });
-
-    res.json(rows);
+    res.json(leads);
   });
 
   app.get('/api/leads/:id', requireUser, (req, res) => {

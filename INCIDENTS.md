@@ -38,3 +38,16 @@
 - **Regression tests added:** Page boundaries and ordering, team/search filters, owner/note values, invalid sort and offset input, and `EXPLAIN QUERY PLAN` checks that the joined query uses the team chronology and note indexes.
 - **Test execution results:** All three new list tests failed before the change (unbounded results, invalid parameters accepted, and full scan/temp sort). After the fix, `node --test test/list.test.js` passed 3/3, `npm test` passed 13/13, and `npm run build` succeeded.
 - **Remaining limitations:** No production-sized dataset or live database was available for latency benchmarking; the query plan and response shape were verified against SQLite locally.
+
+## Bug 4: Sales manager can see Accounts team leads
+
+- **Reported problem:** A sales manager could see leads owned by the Accounts team.
+- **Investigation:** Reviewed `leadScope`, authentication middleware, and the list, detail, and note API routes. The list route used `leadScope`, but the manager scope returned every lead. Detail reads and note writes queried by lead ID without applying any team scope.
+- **Root cause:** Managers were treated like administrators in `leadScope`; ID-based reads and writes did not use the access helper. Invalid roles also fell through to member-style scope instead of being rejected.
+- **Files inspected:** `server/lib/access.js`, `server/app.js`, `server/migrations/001_init.sql`, `test/helpers.js`, `test/leads.test.js`.
+- **Files changed:** `server/lib/access.js`, `server/app.js`, `test/access.test.js`, `INCIDENTS.md`.
+- **Technical explanation:** User configuration is validated after authentication. Managers now query only their own team; members retain team plus owner/unassigned restrictions; admins retain global access. Both lead detail and note creation include the same scoped predicate. Out-of-scope IDs return 404 to avoid confirming another team's records.
+- **Fix implemented:** Fail closed on invalid role/team, restrict manager list queries by team, and apply the shared access scope to lead detail and note-write routes.
+- **Regression tests added:** Sales and Accounts manager isolation, member ownership/unassigned access, scoped detail and note writes, missing authentication (401), invalid role denial (403), and administrator cross-team access.
+- **Test execution results:** The manager list and invalid-role tests failed before the change due to cross-team results and a 200 response for an invalid role. After the fix, `node --test test/access.test.js` passed 3/3 and `npm test` passed 16/16.
+- **Remaining limitations:** The application uses a demo `x-user-id` header rather than production-grade authentication; this fix enforces the existing role/team model but does not establish identity securely.

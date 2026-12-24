@@ -1,6 +1,6 @@
 import express from 'express';
 import { createMailer } from './lib/mailer.js';
-import { leadScope } from './lib/access.js';
+import { isValidUser, leadScope } from './lib/access.js';
 import { runDigest } from './lib/digest.js';
 import { istDayWindow } from './lib/ist.js';
 
@@ -19,6 +19,7 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   function requireUser(req, res, next) {
     const user = currentUser(req);
     if (!user) return res.status(401).json({ error: 'Not signed in' });
+    if (!isValidUser(user)) return res.status(403).json({ error: 'User role or team is invalid' });
     req.user = user;
     next();
   }
@@ -117,7 +118,10 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   });
 
   app.get('/api/leads/:id', requireUser, (req, res) => {
-    const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(Number(req.params.id));
+    const scope = leadScope(req.user);
+    const lead = db
+      .prepare(`SELECT * FROM leads WHERE leads.id = ? AND ${scope.where}`)
+      .get(Number(req.params.id), ...scope.params);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
 
     const notes = db
@@ -134,7 +138,10 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   app.post('/api/leads/:id/notes', requireUser, (req, res) => {
     const text = req.body?.text?.trim();
     if (!text) return res.status(400).json({ error: 'Note text is required' });
-    const lead = db.prepare('SELECT id FROM leads WHERE id = ?').get(Number(req.params.id));
+    const scope = leadScope(req.user);
+    const lead = db
+      .prepare(`SELECT id FROM leads WHERE id = ? AND ${scope.where}`)
+      .get(Number(req.params.id), ...scope.params);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
 
     const result = db

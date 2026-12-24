@@ -88,4 +88,4 @@ When running on AWS Lambda, `DB_PATH` must be an absolute path on durable shared
 - Configure a durable shared database before deploying; the checked-in API opens a local SQLite file, not a hosted database service.
 - A scheduler calls `POST /api/internal/digest` every day at 9:00 AM IST.
 - The enquiry form is embedded on several client websites. Mobile users on slow connections often tap Send more than once.
-- Migrations `001` to `003` have all been applied in production.
+- The original deployment reported migrations `001` to `003` as applied. Migrations `004` to `006` added by this work were verified locally only and must be applied to the configured production database after a backup.

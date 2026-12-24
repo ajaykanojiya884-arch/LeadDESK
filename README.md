@@ -69,11 +69,17 @@ test/                 tests (node:test)
 
 Add a new numbered file to `server/migrations/`. The runner records each applied file in `schema_migrations` and never runs it again, so a migration that has already run in production must not be edited.
 
+## Database configuration
+
+Local runs use `data/lead-desk.db`, resolved relative to the project rather than the shell's current directory. Set `DB_PATH` to choose another SQLite file; relative values are also resolved from the project root.
+
+When running on AWS Lambda, `DB_PATH` must be an absolute path on durable shared storage. The application now refuses to start with Lambda's implicit local path, but it cannot verify that a configured mount is durable or safely shared by concurrent instances. This project currently uses Node's local `node:sqlite` API; it does not contain a client for a hosted/network SQLite service. Lambda's instance-local filesystem is ephemeral, so production persistence and SQLite concurrency must be verified against the actual configured storage before deployment.
+
 ## Production
 
-- The API runs on AWS Lambda in the Mumbai region (ap-south-1), so the server clock is in IST.
+- The API is reported to run on AWS Lambda in the Mumbai region (ap-south-1). Time calculations explicitly use IST and do not rely on the server's local timezone.
 - Lambda runs several copies of the API at the same time and routes each request to any of them. Copies that sit idle are frozen and later shut down.
-- The database is a hosted SQLite service. Every query is a network round trip of about 10 ms.
+- Configure a durable shared database before deploying; the checked-in API opens a local SQLite file, not a hosted database service.
 - A scheduler calls `POST /api/internal/digest` every day at 9:00 AM IST.
 - The enquiry form is embedded on several client websites. Mobile users on slow connections often tap Send more than once.
 - Migrations `001` to `003` have all been applied in production.

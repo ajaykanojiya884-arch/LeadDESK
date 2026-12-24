@@ -1,6 +1,6 @@
-import { openDb, migrate } from './db.js';
+import { getDatabasePath, openDb, migrate } from './db.js';
 
-const db = openDb(process.env.DB_PATH || 'data/lead-desk.db');
+const db = openDb(getDatabasePath());
 migrate(db);
 
 if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) {

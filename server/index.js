@@ -1,7 +1,7 @@
-import { openDb, migrate } from './db.js';
+import { getDatabasePath, openDb, migrate } from './db.js';
 import { createApp } from './app.js';
 
-const db = openDb(process.env.DB_PATH || 'data/lead-desk.db');
+const db = openDb(getDatabasePath());
 migrate(db);
 
 const port = Number(process.env.PORT || 4000);

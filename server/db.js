@@ -1,12 +1,26 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_DB_PATH = resolve(PROJECT_ROOT, 'data', 'lead-desk.db');
+
+export function resolveDbPath(path) {
+  if (path === ':memory:') return path;
+  return isAbsolute(path) ? path : resolve(PROJECT_ROOT, path);
+}
+
+export function getDatabasePath(env = process.env) {
+  if (env.AWS_LAMBDA_FUNCTION_NAME && (!env.DB_PATH || !isAbsolute(env.DB_PATH))) {
+    throw new Error('AWS Lambda requires DB_PATH to be an absolute path on durable shared storage');
+  }
+  return resolveDbPath(env.DB_PATH || DEFAULT_DB_PATH);
+}
 
 export function openDb(path = ':memory:') {
-  const db = new DatabaseSync(path);
+  const db = new DatabaseSync(resolveDbPath(path));
   db.exec('PRAGMA foreign_keys = ON');
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
   return db;

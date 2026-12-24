@@ -1,17 +1,10 @@
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { istDayWindow } from './ist.js';
+
 const SALES_HEAD = 'sales-head@leaddesk.example';
 
 // The daily summary covers "yesterday" in India (IST).
 export function digestWindow(now = new Date()) {
-  const istNow = new Date(now.getTime() + IST_OFFSET_MS);
-  const reportDay = new Date(
-    Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() - 1),
-  );
-  const ymd = reportDay.toISOString().slice(0, 10);
-  const start = new Date(`${ymd}T00:00:00.000+05:30`);
-  const end = new Date(start.getTime() + DAY_MS);
-  return { ymd, start, end };
+  return istDayWindow(now, 1);
 }
 
 export async function runDigest(db, mailer, now = new Date()) {

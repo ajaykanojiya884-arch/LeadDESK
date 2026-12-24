@@ -51,3 +51,16 @@
 - **Regression tests added:** Sales and Accounts manager isolation, member ownership/unassigned access, scoped detail and note writes, missing authentication (401), invalid role denial (403), and administrator cross-team access.
 - **Test execution results:** The manager list and invalid-role tests failed before the change due to cross-team results and a 200 response for an invalid role. After the fix, `node --test test/access.test.js` passed 3/3 and `npm test` passed 16/16.
 - **Remaining limitations:** The application uses a demo `x-user-id` header rather than production-grade authentication; this fix enforces the existing role/team model but does not establish identity securely.
+
+## Bug 5: Lead notes become empty after database migration
+
+- **Reported problem:** Notes displayed as empty after the database migration that introduced `notes.content`.
+- **Investigation:** Compared migrations `002_notes.sql` and `003_notes_content.sql` with the migration runner and the detail route/UI that read `content`. Built an isolated in-memory database with the pre-migration schema and realistic note rows; applied migration 003 and observed the new content values remained null.
+- **Root cause:** Migration 003 ran `UPDATE notes SET content = body WHERE content IS NOT NULL`. Since the newly added column was null for existing rows, the predicate skipped every legacy note. The runner marked migration 003 applied, so it would not rerun.
+- **Files inspected:** `server/migrations/002_notes.sql`, `server/migrations/003_notes_content.sql`, `server/db.js`, `server/app.js`, `web/src/LeadDetail.jsx`, `test/helpers.js`.
+- **Files changed:** `server/migrations/005_preserve_note_content.sql`, `test/migrations.test.js`, `README.md`, `INCIDENTS.md`.
+- **Technical explanation:** Because migration 003 has already been applied and must remain immutable, migration 005 backfills only null `content` values with `COALESCE(body, '')`. Existing formatted content is not overwritten; an empty legacy body remains a valid empty note.
+- **Fix implemented:** Add a forward-only, idempotent migration that safely copies legacy body values into content.
+- **Regression tests added:** Create a temporary pre-migration SQLite schema and records, apply migrations in order, verify legacy content and empty notes are preserved, verify preexisting formatted content is unchanged, and verify repeated migration runs do not alter data.
+- **Test execution results:** The regression initially failed because migration 005 was missing. After adding it, `node --test test/migrations.test.js` passed 1/1.
+- **Remaining limitations:** Migration tests use an isolated temporary/in-memory database. The production database was not available, so migration 005 has not been applied to production.

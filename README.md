@@ -69,6 +69,8 @@ test/                 tests (node:test)
 
 Add a new numbered file to `server/migrations/`. The runner records each applied file in `schema_migrations` and never runs it again, so a migration that has already run in production must not be edited.
 
+Run `npm run migrate` to apply pending migrations to the configured `DB_PATH` before deployment, and back up the database first. Migration `005` backfills `notes.content` from legacy `notes.body` only where `content` is null, preserving existing non-null content.
+
 ## Database configuration
 
 Local runs use `data/lead-desk.db`, resolved relative to the project rather than the shell's current directory. Set `DB_PATH` to choose another SQLite file; relative values are also resolved from the project root.
